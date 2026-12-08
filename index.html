@@ -6,9 +6,9 @@
 .legend{white-space:pre-line}.intro{background:linear-gradient(135deg,#201e13f7,#171e19f7);border-color:#f9ce52}.intro h2{color:#f9ce52;text-transform:uppercase;font-style:italic}.intro .label{color:#ffda75}.intro-line{animation:dispatch-in .34s ease-out}@keyframes dispatch-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}@media(prefers-reduced-motion:reduce){.intro-line{animation:none}}
 
 .scare{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden;background:#210908;z-index:5}.scare[hidden]{display:none}.scare img{width:100%;height:100%;object-fit:contain;animation:lunge .24s ease-out both}.scare button{position:absolute;bottom:12px;right:12px}@keyframes lunge{from{transform:scale(.74)}to{transform:scale(1.08)}}@media(prefers-reduced-motion:reduce){.scare img{animation:none}}
-</style></head><body><main>
+.radio{position:absolute;top:10px;right:10px;width:min(380px,calc(100% - 20px));padding:12px;background:#1a231fee;border:1px solid #ffcf50;z-index:3}.radio[hidden]{display:none}.radio p{margin:5px 0 9px}.radio button{margin:3px}.custom-preview{margin:10px 0;display:flex;align-items:center;gap:12px}.custom-preview canvas{width:100px;height:50px;background:#343d38;border-radius:4px}</style></head><body><main>
 <header><h1>Disaster <span>Delivery</span></h1><div class="district"><span id="district">CEDAR DISTRICT</span><br>COURIER SERVICE</div></header>
-<div class="grid"><section class="map" aria-label="Neighborhood map"><canvas id="map" width="800" height="560"></canvas><div class="overlay" id="overlay"><div class="modal"><div class="label" id="eyebrow">Dispatch</div><h2 id="title">Pick a delivery</h2><p id="description">Drive into the green drop-off zone. Watch for road warnings and keep your cargo intact.</p><div class="jobs" id="jobs"></div></div></div><div id="scare" class="scare" hidden><img src="scare.webp" alt="A screaming face"><button id="dismissScare">Continue</button></div></section>
+<div class="grid"><section class="map" aria-label="Neighborhood map"><canvas id="map" width="800" height="560"></canvas><div class="overlay" id="overlay"><div class="modal"><div class="label" id="eyebrow">Dispatch</div><h2 id="title">Pick a delivery</h2><p id="description">Drive into the green drop-off zone. Watch for road warnings and keep your cargo intact.</p><div class="jobs" id="jobs"></div></div></div><div id="radio" class="radio" hidden><div class="label">Mara · Live radio</div><p id="radioMessage"></p><button id="radioYes"></button><button id="radioNo"></button></div><div id="scare" class="scare" hidden><img src="scare.webp" alt="A screaming face"><button id="dismissScare">Continue</button></div></section>
 <aside class="side" aria-label="Delivery status">
 <div><div class="label">Cargo</div><div class="value" id="cargo">—</div></div>
 <div><div class="label">Time left</div><div class="value" id="clock">—</div></div>
@@ -119,6 +119,25 @@ const taskText={
   final:'Find the green bay in the blackout, then hold still for the cutoff.',
   quiet:'Bring the signed order to Mara’s van.'
 };
+const paintColors={Sunflower:'#ffcf50',Coral:'#f17e6d',Glacier:'#87d7fb',Mint:'#88e2b5',Plum:'#cbabf1'};
+const decals=['Plain','Stripe','Checker','Lightning'];
+const upgradeInfo={
+  stock:['Stock setup','Standard handling'],
+  tires:['Snow tires','Improved steering and braking on ice'],
+  straps:['Cargo straps','Less damage from crashes, floods, and hard turns'],
+  lights:['High beams','Wider visibility in blackouts']
+};
+let appearance={paint:'Sunflower',decal:'Plain',number:7};
+try{
+  const saved=JSON.parse(localStorage.getItem('disaster-delivery-van'));
+  if(Object.hasOwn(paintColors,saved?.paint)&&decals.includes(saved.decal)&&
+     Number.isInteger(saved.number)&&saved.number>=1&&saved.number<=99)appearance=saved;
+}catch{}
+const radioEvents={
+  '0:3':{message:'A shelter bus died at the curb. Your relay battery can jump it. Can you stop there first?',accept:'Jump the shelter bus',decline:'Power the relay first',point:[1,2],flag:'battery'},
+  '2:1':{message:'Inez is pinned at the old clinic entrance. You can pick her up to guide you in, or meet the nurse at the station.',accept:'Pick up Inez',decline:'Meet the nurse',point:[2,1],flag:'inez'}
+};
+let radioEvent,radioPending,radioChoice,escapePhase;
 const saveKey='disaster-delivery-campaign-v2';
 const deliveryCount=chapters.reduce((count,chapter)=>count+chapter.orders.length,0);
 let campaign=null, missionRule, waypoint, collected=false, serviceTime=0, goalTime=0, secretHold=0, secretTriggered=false, scareTimer;
@@ -233,6 +252,7 @@ function show(title, description, actions, eyebrow='Dispatch'){
   byId('eyebrow').textContent=eyebrow;
   byId('title').textContent=title;
   byId('description').textContent=description;
+  byId('customPreview')?.remove();
   byId('jobs').replaceChildren(...actions.map(([name,hint,run])=>{
     const button=document.createElement('button');
     const detail=document.createElement('small');
@@ -243,6 +263,7 @@ function show(title, description, actions, eyebrow='Dispatch'){
   byId('overlay').firstElementChild.classList.toggle('intro',mode==='title'||mode==='intro');
 }
 function park(modeName){
+  byId('radio').hidden=true;
   mode=modeName;byId('storyStatus').hidden=true;job=null;hazards=[];skidMarks=[];van={x:depot[0],y:depot[1],angle:0,vx:0,vy:0};
   byId('menu').hidden=true;
   byId('alert').textContent='Waiting for dispatch.';
@@ -251,7 +272,7 @@ function park(modeName){
 function titleScreen(){
   campaign=null;
   park('title');
-  show('Disaster Delivery','The city’s coming apart. Dispatch still has orders.',[['Start story','Play intro',intro],['Continue story','Resume saved delivery',resumeCampaign],['Free drive','Choose a district',freeDrive]]);
+  show('Disaster Delivery','The city’s coming apart. Dispatch still has orders.',[['Start story','Play intro',intro],['Continue story','Resume saved delivery',resumeCampaign],['Free drive','Choose a district',freeDrive],['Customize van','Paint, decals and number',()=>customize(titleScreen)]]);
 }
 function intro(){
   enableMusic();mode='intro';
@@ -273,6 +294,63 @@ function intro(){
   }
   advance();
 }
+function customize(back){
+  park('customizing');
+  function change(field,value){
+    appearance[field]=value;
+    try{localStorage.setItem('disaster-delivery-van',JSON.stringify(appearance));}catch{}
+    customize(back);
+  }
+  const colors=Object.keys(paintColors);
+  show('Customize van','Your design is used in Story and Free Drive.',[
+    ['Paint · '+appearance.paint,'Cycle color',()=>change('paint',colors[(colors.indexOf(appearance.paint)+1)%colors.length])],
+    ['Decal · '+appearance.decal,'Cycle design',()=>change('decal',decals[(decals.indexOf(appearance.decal)+1)%decals.length])],
+    ['Van number · '+appearance.number,'Change number',()=>{
+      const input=document.getElementById('vanNumber');
+      if(input.reportValidity())change('number',input.valueAsNumber);
+    }],
+    ['Done','',back]
+  ],'Garage');
+  const row=document.createElement('div');row.id='customPreview';row.className='custom-preview';
+  const preview=document.createElement('canvas');preview.width=100;preview.height=50;
+  const painter=preview.getContext('2d');painter.translate(50,25);painter.scale(2.6,2.6);drawVan(painter);
+  const label=document.createElement('label');label.textContent='Number ';
+  const input=document.createElement('input');input.id='vanNumber';input.type='number';input.min=1;input.max=99;input.required=true;input.value=appearance.number;
+  label.append(input);row.append(preview,label);byId('jobs').before(row);
+}
+function garage(){
+  park('garage');
+  const current=upgradeInfo[campaign.upgrade][0];
+  const actions=Object.entries(upgradeInfo).filter(([id])=>id!=='stock').map(([id,[name,description]])=>
+    [name,description,()=>{campaign.upgrade=id;campaign.garageDue=false;saveCampaign();chapterBrief();}]);
+  actions.push(['Keep '+current,'',()=>{campaign.garageDue=false;saveCampaign();chapterBrief();}],
+    ['Customize van','',()=>customize(garage)],['Main menu','',titleScreen]);
+  show('Choose one upgrade','Equip a single upgrade before leaving for '+levels[campaign.index].name+'.',actions,'Between chapters');
+}
+function openRadio(){
+  radioPending=true;byId('radioMessage').textContent=radioEvent.message;
+  byId('radioYes').textContent='1 · '+radioEvent.accept;byId('radioNo').textContent='2 · '+radioEvent.decline;
+  byId('radio').hidden=false;
+}
+function replyRadio(accept){
+  if(mode!=='running'||!radioPending)return;
+  radioPending=false;radioChoice=accept?'helped':'direct';
+  byId('radio').hidden=true;
+  if(accept){
+    waypoint=[xs[radioEvent.point[0]],ys[radioEvent.point[1]]];
+    collected=false;serviceTime=0;remaining+=8;
+    byId('objective').textContent='Stop at the orange radio pickup, then make your delivery.';
+  }
+  byId('alert').textContent=accept?'Mara marked the detour.':'Mara will find another driver.';
+  alertUntil=elapsed+4;
+}
+function beginEscape(){
+  escapePhase=true;hazards=[];nextEvent=0;elapsed=0;remaining=26;
+  routeStart=goal;goal=depot;waypoint=null;missionRule='escape';
+  van={...van,x:routeStart[0],y:routeStart[1],vx:0,vy:0};
+  byId('objective').textContent='Delivery complete. Reach the depot before the flood cuts you off.';
+  byId('alert').textContent='Dev: The canal wall broke. Get back to the depot!';
+}
 function saveCampaign(){
   try{localStorage.setItem(saveKey,JSON.stringify(campaign));}catch{}
 }
@@ -282,19 +360,19 @@ function readCampaign(){
     if(!Number.isInteger(saved?.index)||saved.index<0||saved.index>chapters.length)return null;
     const count=chapters[saved.index]?.orders.length??1;
     if(Number.isInteger(saved.stop)&&saved.stop>=0&&saved.stop<count&&Number.isInteger(saved.evidence)&&saved.evidence>=0&&saved.evidence<=deliveryCount&&
-       [null,'steady','evidence','first','second'].includes(saved.plan)&&[null,'publish','protect'].includes(saved.ending))return {...saved, choices:saved.choices&&typeof saved.choices==='object'?saved.choices:{}};
+       [null,'steady','evidence','first','second'].includes(saved.plan)&&[null,'publish','protect'].includes(saved.ending))return {...saved, upgrade:Object.hasOwn(upgradeInfo,saved.upgrade)?saved.upgrade:'stock', choices:saved.choices&&typeof saved.choices==='object'?saved.choices:{}};
   }catch{}
   return null;
 }
 function beginCampaign(){
   clearTimeout(introTimer);enableMusic();
-  campaign={index:0,stop:0,evidence:0,plan:null,ending:null,choices:{}};saveCampaign();chapterBrief();
+  campaign={index:0,stop:0,evidence:0,plan:null,ending:null,choices:{},upgrade:'stock',garageDue:false};saveCampaign();chapterBrief();
 }
 function resumeCampaign(){
   enableMusic();campaign=readCampaign();
   if(campaign?.index===chapters.length){
     if(campaign.ending)storyEnding();else finalConversation();
-  }else if(campaign)chapterBrief();
+  }else if(campaign){if(campaign.garageDue)garage();else chapterBrief();}
   else intro();
 }
 function freeDrive(){enableMusic();campaign=null;selectDistrict();}
@@ -306,13 +384,14 @@ function chapterBrief(){
   const scene=scenes[campaign.index][campaign.stop];
   setLevel(levels[campaign.index]);park('briefing');
   if(campaign.plan){showManagerReply();return;}
+  const followup=campaign.index===2&&campaign.stop===0&&campaign.choices.battery==='helped'?' The bus you jump-started also brought Inez a fresh crew.':campaign.index===2&&campaign.stop===0&&campaign.choices.battery==='direct'?' Your relay came online first, so we used it to send a mechanic to the bus.':'';
   const callback=campaign.index===2&&campaign.stop===0
     ? (campaign.choices.shelter==='second'?' The school bus brought us clean water from Tavi’s shelter.':' The gym bus brought us clean water. Thanks for sending it.')
     : '';
   const actions=[[scene.reply,'',()=>pickReply('first')]];
   if(scene.alt)actions.push([scene.alt,'',()=>pickReply('second')]);
   actions.push(['Main menu','',titleScreen]);
-  show(scene.voice,scene.line+callback,actions,storyLabel());
+  show(scene.voice,scene.line+callback+followup,actions,storyLabel());
 }
 function pickReply(plan){
   campaign.plan=plan;saveCampaign();showManagerReply();
@@ -352,7 +431,7 @@ function storyEnding(){
     ? 'The signed order and matching field records make the front page. The city opens an investigation into the override, and Mara plays your last dispatch call on the air.'
     : 'The station airs the signed order, but the city disputes the timeline. A reporter keeps the case open and asks drivers who worked that night to come forward.')
     : 'Mara hands the file to the shelter coordinators. By morning they’ve set up independent radios, supply routes, and a volunteer watch at the gates.';
-  show(heading,ending+rescue,[['Free drive','',freeDrive],['Main menu','',titleScreen]],
+  show(heading,ending+rescue+(campaign.choices.inez==='helped'?' Inez signs off from the clinic and thanks you for the ride.':''),[['Free drive','',freeDrive],['Main menu','',titleScreen]],
     'Campaign complete · '+deliveryCount+' deliveries · '+campaign.evidence+' records');
 }
 function secretMarker(){return [27,25];}
@@ -397,6 +476,9 @@ function start(item){
     ?scenes[campaign.index][previous].alternate:chapter.orders[previous][2]);
   const origin=prior?[xs[prior[0]],ys[prior[1]]]:depot;
   missionRule=item.rule;
+  escapePhase=false;radioPending=false;radioChoice=null;
+  radioEvent=campaign?radioEvents[campaign.index+':'+campaign.stop]:null;
+  byId('radio').hidden=true;
   const checkpoint=item.marker;
   waypoint=checkpoint&&['pickup','record'].includes(missionRule)?[xs[checkpoint[0]],ys[checkpoint[1]]]:null;
   serviceTime=0;goalTime=0;
@@ -420,12 +502,14 @@ function updateHud(){
 }
 function pause(){
   if(mode==='scare'){closeScare();return;}
-  if(mode==='paused'){mode='running';byId('overlay').hidden=true;return;}
+  if(mode==='paused'){mode='running';byId('overlay').hidden=true;byId('radio').hidden=!radioPending;return;}
   if(mode!=='running')return;
-  keys.clear();mode='paused';
+  keys.clear();mode='paused';byId('radio').hidden=true;
   show('Delivery paused','Your time and cargo condition are on hold.',[['Resume','',pause],['Restart','New road hazards',()=>start(job)],...(campaign?[['Chapter briefing','',chapterBrief],['Main menu','',titleScreen]]:[['Change cargo','',choose],['Change district','',selectDistrict]])]);
 }
 function finish(success,reason){
+  if(success&&campaign?.index===1&&campaign.stop===4&&!escapePhase){beginEscape();return;}
+  byId('radio').hidden=true;
   mode='finished';keys.clear();byId('menu').hidden=true;
   score=success?Math.round(condition*10+remaining*20):0;
   if(campaign){
@@ -438,10 +522,12 @@ function finish(success,reason){
     const nextChapter=delivered===chapter.orders.length;
     const flag=scenes[campaign.index][campaign.stop].flag;
     const choices={...campaign.choices};
+    if(radioEvent&&radioChoice)choices[radioEvent.flag]=radioChoice;
     if(flag)choices[flag]=['second','evidence'].includes(campaign.plan)?'second':'first';
     campaign={
       index:campaign.index+Number(nextChapter),stop:nextChapter?0:delivered,
-      evidence:campaign.evidence+Number(collected&&missionRule==='record'),plan:null,ending:null,choices
+      evidence:campaign.evidence+Number(collected&&job.rule==='record'),plan:null,ending:null,choices,
+      upgrade:campaign.upgrade,garageDue:nextChapter&&campaign.index+1<chapters.length
     };
     saveCampaign();
     const lastChapter=campaign.index===chapters.length;
@@ -449,7 +535,7 @@ function finish(success,reason){
       :nextChapter?'That’s the last stop in this district. Check in when you’re ready for the next shift.'
       : 'They’ve signed for the '+job.name.toLowerCase()+'. I’ve got another address for you.';
     show('Mara · Manager',reply+(collected&&missionRule==='record'?' I’ve copied that record into our file.':''),
-      [[lastChapter?'“I’m parked. Let’s talk.”':'“What’s the next stop?”','',lastChapter?finalConversation:chapterBrief],['Main menu','',titleScreen]],
+      [[lastChapter?'“I’m parked. Let’s talk.”':'“What’s the next stop?”','',lastChapter?finalConversation:nextChapter?garage:chapterBrief],['Main menu','',titleScreen]],
       chapter.title+' · '+delivered+' of '+chapter.orders.length+' delivered');
     job=null;byId('storyStatus').hidden=true;
     return;
@@ -475,20 +561,22 @@ function connected(blocked){
   return false;
 }
 function newHazard(){
-  const type=elapsed<3?level.hazards[0]:pick(level.hazards);
+  const type=escapePhase?'quake':elapsed<3?level.hazards[0]:pick(level.hazards);
   const candidates=streets.filter(s=>!hazards.some(h=>h.x===s.x&&h.y===s.y&&h.w===s.w)&&Math.hypot(van.x-s.x-s.w/2,van.y-s.y-s.h/2)>72);
   const safe=type==='quake'?candidates.filter(s=>connected([...hazards.filter(h=>h.type==='quake'),s])):candidates;
   if(!safe.length)return;
-  const hazard={...pick(safe),type,active:elapsed+1.8,expires:elapsed+17};
+  const near=escapePhase?safe.filter(s=>Math.hypot(van.x-s.x-s.w/2,van.y-s.y-s.h/2)<340):[];
+  const hazard={...pick(near.length?near:safe),type,washed:escapePhase,active:elapsed+1.8,expires:elapsed+17};
   hazards.push(hazard);alertUntil=elapsed+6;
-  byId('alert').textContent=type==='quake'?'Earthquake warning. Reroute around flashing pavement.':type==='ice'?'Ice warning. Brake early on frozen streets.':'Flash flood warning. Blue water slows the van.';
+  byId('alert').textContent=escapePhase?'Floodwater is cutting off roads. Find a detour.':type==='quake'?'Earthquake warning. Reroute around flashing pavement.':type==='ice'?'Ice warning. Brake early on frozen streets.':'Flash flood warning. Blue water slows the van.';
 }
 function onRoad(x,y){const width=level===levels[1]?17:22;return onSecretRoad(x,y)||xs.some(v=>Math.abs(v-x)<=width)||ys.some(v=>Math.abs(v-y)<=width);}
-function damage(amount){condition=Math.max(0,condition-amount);}
+function damage(amount,impactDamage=true){condition=Math.max(0,condition-amount*(impactDamage&&campaign?.upgrade==='straps'?.58:1));}
 function drive(dt){
   elapsed+=dt;remaining=Math.max(0,remaining-dt);cooldown=Math.max(0,cooldown-dt);
+  if(radioEvent&&!radioPending&&!radioChoice&&elapsed>=1.8)openRadio();
   if(missionRule!=='quiet'&&elapsed>=nextEvent){
-    newHazard();nextEvent+=(missionRule==='surge'?level.delay*.57:level.delay)+Math.random()*1.8;
+    newHazard();nextEvent+=(escapePhase?1.3:missionRule==='surge'?level.delay*.57:level.delay)+Math.random()*(escapePhase?.6:1.8);
   }
   if(elapsed>alertUntil&&alertUntil){alertUntil=0;byId('alert').textContent='Watch for flashing pavement.';}
   hazards=hazards.filter(h=>h.expires>elapsed);
@@ -504,8 +592,9 @@ function drive(dt){
   const maxSpeed=flood?76:205;
   if(flood&&lastHazard!==flood)damage(handling===0?11:5);
   lastHazard=flood;
-  if(handling===2)damage(dt*(flood?2.25:1.15)*(missionRule==='cold'?1.5:1));
-  const grip=ice?.34:level===levels[2]?.68:flood?.73:1;
+  if(handling===2)damage(dt*(flood?2.25:1.15)*(missionRule==='cold'?1.5:1),false);
+  const snowTires=campaign?.upgrade==='tires';
+  const grip=ice?(snowTires?.66:.34):level===levels[2]?(snowTires?.94:.68):flood?.73:1;
   const input=Math.hypot(x,y);
   const direction=input?Math.atan2(y,x):van.angle;
   const forwardX=Math.cos(direction),forwardY=Math.sin(direction);
@@ -553,10 +642,11 @@ function drive(dt){
     }
   }
   if(condition<=0){finish(false,'Your cargo was ruined.');return;}
-  if(remaining<=0){finish(false,'The customer stopped waiting.');return;}
+  if(remaining<=0){finish(false,escapePhase?'The flood reached the depot before you.':'The customer stopped waiting.');return;}
   const atGoal=Math.hypot(van.x-goal[0],van.y-goal[1])<23;
   const hold=missionRule==='hold'?2.5:missionRule==='final'?4:0;
   if(atGoal&&(!waypoint||collected)){
+    if(radioPending)replyRadio(false);
     if(hold){
       goalTime=movingSpeed<16?goalTime+dt:0;
       byId('objective').textContent=movingSpeed<16?'Hold position · '+Math.max(0,Math.ceil(hold-goalTime))+'s':'Brake to hold position.';
@@ -604,8 +694,8 @@ function draw(now){
       rect(x,y,w,b,Math.sin(now*13)>0?'#f9ce5299':'#f9ce5236');
       ctx.fillStyle='#222';ctx.font='bold 25px monospace';ctx.textAlign='center';ctx.fillText('!',x+w/2,y+b/2+9);continue;
     }
-    rect(x,y,w,b,h.type==='quake'?'#632e28':h.type==='ice'?'#80c3dd':'#226b81');
-    ctx.strokeStyle=h.type==='quake'?'#f58968':h.type==='ice'?'#e9ffff':'#87e3ef';ctx.lineWidth=3;
+    rect(x,y,w,b,h.washed?'#15556e':h.type==='quake'?'#632e28':h.type==='ice'?'#80c3dd':'#226b81');
+    ctx.strokeStyle=h.washed?'#e18e74':h.type==='quake'?'#f58968':h.type==='ice'?'#e9ffff':'#87e3ef';ctx.lineWidth=3;
     for(let i=0;i<3;i++){
       ctx.beginPath();ctx.moveTo(x+5,y+12+i*12);ctx.lineTo(x+w*.36,y+8+i*12);ctx.lineTo(x+w*.54,y+16+i*12);ctx.lineTo(x+w-6,y+10+i*12);ctx.stroke();
     }
@@ -624,10 +714,11 @@ function draw(now){
   if(job){
     const [x,y]=goal;
     circle(x,y,23,'#b7f46c44');ctx.strokeStyle='#b7f46c';ctx.lineWidth=3;ctx.beginPath();ctx.arc(x,y,20+2*Math.sin(now*5),0,Math.PI*2);ctx.stroke();
-    ctx.fillStyle='#e8ffd4';ctx.textAlign='center';ctx.font='bold 12px monospace';ctx.fillText('DROP',x,y+4);
+    ctx.fillStyle='#e8ffd4';ctx.textAlign='center';ctx.font='bold 12px monospace';ctx.fillText(escapePhase?'DEPOT':'DROP',x,y+4);
   }
   if(job&&(missionRule==='blackout'||missionRule==='final')){
-    const glow=ctx.createRadialGradient(van.x,van.y,36,van.x,van.y,190);
+    const highBeams=campaign?.upgrade==='lights';
+    const glow=ctx.createRadialGradient(van.x,van.y,highBeams?75:36,van.x,van.y,highBeams?280:190);
     glow.addColorStop(0,'#05101700');glow.addColorStop(1,'#051017df');
     rect(0,0,800,560,glow);
     if(goal)circle(goal[0],goal[1],5,'#c8ff82');
@@ -639,9 +730,23 @@ function draw(now){
     rect(-9,-8,8,2,'#171b18');rect(-9,7,8,2,'#171b18');ctx.restore();
   });
   ctx.save();ctx.translate(van.x,van.y);ctx.rotate(van.angle);
-  rect(-15,-8,30,18,'#21241e');rect(-14,-8,27,15,'#ffcf50');
-  rect(-10,-6,12,11,'#fff0ad');rect(4,-6,5,11,'#34464c');
-  rect(11,-6,3,3,'#fff8d2');rect(11,3,3,3,'#fff8d2');ctx.restore();
+  drawVan(ctx);ctx.restore();
+}
+function drawVan(painter){
+  const fill=(x,y,w,h,color)=>{painter.fillStyle=color;painter.fillRect(x,y,w,h);};
+  fill(-15,-8,30,18,'#21241e');fill(-14,-8,27,15,paintColors[appearance.paint]);
+  fill(-12,-6,14,11,'#ffffff42');fill(4,-6,5,11,'#34464c');
+  if(appearance.decal==='Stripe')fill(-13,-2,16,3,'#f9fbeb');
+  if(appearance.decal==='Checker'){
+    for(let i=0;i<5;i++)fill(-13+i*3,i%2===0?-5:2,3,3,'#273029');
+  }
+  if(appearance.decal==='Lightning'){
+    painter.fillStyle='#fff9cb';painter.beginPath();painter.moveTo(-10,5);painter.lineTo(-5,-6);
+    painter.lineTo(-4,-1);painter.lineTo(0,-1);painter.lineTo(-6,6);painter.lineTo(-6,1);painter.fill();
+  }
+  painter.fillStyle='#1d2525';painter.font='bold 6px monospace';painter.textAlign='center';
+  painter.fillText(String(appearance.number),-6,2);
+  fill(11,-6,3,3,'#fff8d2');fill(11,3,3,3,'#fff8d2');
 }
 function frame(ms){
   const now=ms/1000;
@@ -651,6 +756,7 @@ function frame(ms){
 const drivingKeys=['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright',' '];
 window.addEventListener('keydown',event=>{
   const key=event.key.toLowerCase();
+  if(mode==='running'&&radioPending&&(key==='1'||key==='2')){event.preventDefault();replyRadio(key==='1');return;}
   if(key==='escape'&&!event.repeat){pause();return;}
   if(mode==='running'&&drivingKeys.includes(key)){event.preventDefault();keys.add(key);}
 });
@@ -661,6 +767,8 @@ document.querySelectorAll('[data-key]').forEach(button=>{
   for(const type of ['pointerup','pointercancel','lostpointercapture'])
     button.addEventListener(type,()=>keys.delete(button.dataset.key));
 });
+byId('radioYes').addEventListener('click',()=>replyRadio(true));
+byId('radioNo').addEventListener('click',()=>replyRadio(false));
 byId('menu').addEventListener('click',pause);
 byId('music').addEventListener('click',toggleMusic);
 byId('sfx').addEventListener('click',toggleEffects);
