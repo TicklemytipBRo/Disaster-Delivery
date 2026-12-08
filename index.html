@@ -1,0 +1,669 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Disaster Delivery</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#121715;color:#f5f2db;font:16px system-ui,sans-serif}main{max-width:1160px;margin:auto;padding:24px}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #3b453d;padding-bottom:16px}h1,h2,p{margin:0}h1{font:900 italic clamp(26px,5vw,54px)/.95 system-ui;text-transform:uppercase;letter-spacing:-.065em}h1 span{color:#f9ce52}.district{color:#c2cabe;text-align:right;font:700 13px monospace;letter-spacing:.08em}.grid{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:16px;margin-top:18px}.map{position:relative;align-self:start;border:1px solid #535d4e;background:#29392d;overflow:hidden}canvas{width:100%;height:auto;display:block}.side{background:#222a24;border:1px solid #424e43;padding:16px;display:grid;align-content:start;gap:15px}.label{font:700 13px monospace;color:#bdc7b9;text-transform:uppercase;letter-spacing:.1em}.value{font-weight:800;font-size:23px}.bar{height:8px;background:#404940;margin-top:6px}.bar div{height:100%;background:#f9ce52}.alert{color:#ffd974;min-height:44px}.legend,.hint{color:#d0d9cb;font-size:14px;line-height:1.5}.overlay{position:absolute;inset:0;display:grid;place-items:center;background:#101611b8;padding:12px}.overlay[hidden]{display:none}.modal{background:#19211bf5;border:1px solid #77846f;box-shadow:8px 8px #101610;padding:clamp(12px,3vw,28px);width:min(100%,505px);max-height:100%;overflow:auto}.modal h2{font-size:clamp(23px,4vw,42px);line-height:1;margin:5px 0 9px;letter-spacing:-.045em}.modal p{line-height:1.4;color:#d4dece;margin-bottom:10px}.jobs{display:grid;gap:5px}.jobs button{text-align:left;display:flex;justify-content:space-between;gap:8px;align-items:center}.jobs small{font-weight:500;text-align:right}button{background:#f9ce52;border:0;color:#19211b;padding:9px 12px;font:800 15px system-ui;cursor:pointer}button:hover{background:#ffe697}button:focus-visible{outline:3px solid white;outline-offset:2px}.secondary{background:#36443a;color:#fff}.touch{display:none;justify-content:center;gap:8px;margin-top:12px}.touch button{touch-action:none;min-width:48px}.bottom{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px}@media(max-width:760px){main{padding:12px}.grid{grid-template-columns:1fr}.side{grid-template-columns:1fr 1fr;gap:9px}.side .legend{display:none}.touch{display:flex}}@media(pointer:coarse){.touch{display:flex}}
+
+.legend{white-space:pre-line}.intro{background:linear-gradient(135deg,#201e13f7,#171e19f7);border-color:#f9ce52}.intro h2{color:#f9ce52;text-transform:uppercase;font-style:italic}.intro .label{color:#ffda75}.intro-line{animation:dispatch-in .34s ease-out}@keyframes dispatch-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}@media(prefers-reduced-motion:reduce){.intro-line{animation:none}}
+
+.scare{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden;background:#210908;z-index:5}.scare[hidden]{display:none}.scare img{width:100%;height:100%;object-fit:contain;animation:lunge .24s ease-out both}.scare button{position:absolute;bottom:12px;right:12px}@keyframes lunge{from{transform:scale(.74)}to{transform:scale(1.08)}}@media(prefers-reduced-motion:reduce){.scare img{animation:none}}
+</style></head><body><main>
+<header><h1>Disaster <span>Delivery</span></h1><div class="district"><span id="district">CEDAR DISTRICT</span><br>COURIER SERVICE</div></header>
+<div class="grid"><section class="map" aria-label="Neighborhood map"><canvas id="map" width="800" height="560"></canvas><div class="overlay" id="overlay"><div class="modal"><div class="label" id="eyebrow">Dispatch</div><h2 id="title">Pick a delivery</h2><p id="description">Drive into the green drop-off zone. Watch for road warnings and keep your cargo intact.</p><div class="jobs" id="jobs"></div></div></div><div id="scare" class="scare" hidden><img src="scare.webp" alt="A screaming face"><button id="dismissScare">Continue</button></div></section>
+<aside class="side" aria-label="Delivery status">
+<div><div class="label">Cargo</div><div class="value" id="cargo">—</div></div>
+<div><div class="label">Time left</div><div class="value" id="clock">—</div></div>
+<div><div class="label">Cargo condition</div><div class="value" id="condition">—</div><div class="bar"><div id="meter"></div></div></div>
+<div><div class="label">Road alert</div><p class="alert" id="alert">Waiting for dispatch.</p></div>
+<div id="storyStatus" hidden><div class="label">Campaign objective</div><p id="objective" class="hint"></p></div><div class="legend" id="legend"></div>
+</aside></div>
+<div class="touch" aria-label="Touch driving controls"><button data-key="arrowleft" aria-label="Left">◀</button><button data-key="arrowup" aria-label="Up">▲</button><button data-key="arrowdown" aria-label="Down">▼</button><button data-key="arrowright" aria-label="Right">▶</button><button data-key=" " aria-label="Brake">Brake</button></div>
+<div class="bottom"><p class="hint">WASD / arrows to drive · Fast turns drift · Space to brake · Esc to pause</p><div><button class="secondary" id="music" aria-pressed="true">Music on</button> <button class="secondary" id="sfx" aria-pressed="true">SFX on</button> <button class="secondary" id="menu">Pause</button></div></div>
+</main><script>
+'use strict';
+const byId = id => document.getElementById(id);
+const ctx = byId('map').getContext('2d');
+const levels = [
+  {name:'Cedar District', hint:'Earthquakes and flash floods', xs:[70,235,400,565,730], ys:[60,205,350,495], terrain:'#354739', road:'#424b46', hazards:['quake','flood'], delay:5, time:0},
+  {name:'Harbor Lowlands', hint:'Frequent floods · narrow dock roads', xs:[65,190,375,610,742], ys:[72,250,374,497], terrain:'#1c4149', road:'#35464d', hazards:['flood','flood','quake'], delay:3.2, time:5},
+  {name:'Frostline Pass', hint:'Icy streets · longer braking distance', xs:[80,231,351,528,719], ys:[78,174,321,483], terrain:'#637d87', road:'#4a606c', hazards:['ice','ice','quake'], delay:4.2, time:5},
+  {name:'Foundry Row', hint:'Fast tremors · shorter deadlines', xs:[65,264,409,545,728], ys:[62,222,395,503], terrain:'#4e3f35', road:'#4b4340', hazards:['quake'], delay:2.8, time:-5}
+];
+let level=levels[0], xs, ys, streets, depot, goal;
+function setLevel(item){
+  level=item; ({xs,ys}=item);
+  depot=[xs[0],ys[3]];
+  streets=[];
+  ys.forEach(y=>xs.slice(0,-1).forEach((x,i)=>streets.push({x,y,w:xs[i+1]-x,h:0})));
+  xs.forEach(x=>ys.slice(0,-1).forEach((y,i)=>streets.push({x,y,w:0,h:ys[i+1]-y})));
+  byId('district').textContent=item.name.toUpperCase();
+  byId('legend').textContent=item.name==='Frostline Pass'?'Green ring · Drop-off\nRed cracks · Road closed\nBlue-white ice · Low grip':'Green ring · Drop-off\nRed cracks · Road closed\nBlue water · Slow and rough';
+}
+
+const jobs = [
+  {name:'Birthday cake', hint:'Bumps ruin the frosting', time:43, destination:[4,0], icon:'🎂'},
+  {name:'Fish tank', hint:'Brake before sharp turns', time:47, destination:[4,1], icon:'🐟'},
+  {name:'Ice cream', hint:'Melts as you drive', time:35, destination:[3,0], icon:'🍦'}
+];
+const chapters=[
+  {title:'The Shelter Shift', clue:[2,2], lead:'The first tremor hit six minutes after the new pumps switched on. My boss wants me to call it a coincidence.',
+   orders:[
+    ['Birthday cake','School shelter',[2,2],0,'A kid at the shelter is turning ten. Their family left the cake at our depot. Can you get it there in one piece?'],
+    ['Water jugs','Gymnasium',[4,1],1,'The gym is out of drinking water. The caretaker says the taps started running brown right after the quake.'],
+    ['Cooling packs','First-aid tent',[1,0],2,'The first-aid tent is sharing one cooler between three nurses. They need these packs before their supplies warm up.'],
+    ['Relay battery','Dispatch annex',[3,3],0,'The shelter radios are going dead. Bring a battery to the annex. I’ll listen for any calls the city missed.']
+  ]},
+  {title:'Against the Tide', clue:[3,2], lead:'A dock worker told me the flood gates opened while the tide was still coming in. City Hall says the gates were stuck shut.',
+   orders:[
+    ['Rescue rope','Ferry landing',[3,3],0,'A ferry is wedged against the pier. Bring the crew a towline before the water reaches the gangway.'],
+    ['Water sample','Harbor lab',[4,0],1,'An engineer caught a sample where the current reversed. If the lab can trace it upstream, we’ll know which gate opened.'],
+    ['Frozen meals','Dry docks',[2,2],2,'The people working the pumps haven’t eaten since dawn. There’s a working freezer at the dry docks.'],
+    ['Gate actuator','Pump station',[1,0],0,'The harbor chief has a replacement actuator on our truck. Get it to her and she can close one of the gates by hand.'],
+    ['Gate log','Harbor office',[4,2],0,'The gate just closed. Now the harbor chief says someone used a maintenance override. Deliver the printed log before her office gets evacuated.']
+  ]},
+  {title:'The Hill Goes Dark', clue:[2,1], lead:'Our relay picked up an evacuation order for the hill clinic. The nurse says nobody there requested it.',
+   orders:[
+    ['Generator fuse','Hill clinic',[1,1],0,'The clinic has a backup generator and one blown fuse. They can keep the lights off for a minute to swap it in.'],
+    ['Cold-chain medicine','Nurse station',[4,0],2,'The lights are back on. Bring the medicine directly to the nurse before the cold pack gives out.'],
+    ['Glass oxygen gauges','Rescue garage',[2,2],1,'The rescue garage needs replacement gauges. Keep them level. When those tires hit ice, the van will keep sliding sideways.'],
+    ['Emergency blankets','Bus turnaround',[0,0],0,'Drivers found families waiting at an empty bus stop. Bring blankets to the turnaround while the buses are rerouted.'],
+    ['Relay tape','Weather station',[4,2],0,'The hill weather station recorded that fake evacuation order. The voice sounds like the foundry supervisor. Bring them the original tape.']
+  ]},
+  {title:'The Last Switch', clue:[1,1], lead:'The supervisor’s office is empty. The crew says the override was signed before the storm warning went out.',
+   orders:[
+    ['Insulated gloves','Service gate',[2,3],0,'The maintenance crew can get inside the foundry through the service gate. They need gloves to work the manual controls.'],
+    ['Coolant canister','Boiler yard',[4,2],1,'The standby pump is overheating. Take this coolant to the boiler yard before it runs dry.'],
+    ['Chilled test kit','Foundry infirmary',[3,0],2,'A crew member breathed in steam from the pump room. The medic needs a cold test kit to check what was in the water.'],
+    ['Control diagram','Switch house',[0,1],0,'The pump labels were painted over. They need the original control diagram so they cut the right line.'],
+    ['Manual cutoff','Control room',[4,0],0,'The cutoff is the only way to stop the automatic restart. They’re waiting for you at the control room.'],
+    ['Signed override','Dispatch van',[2,2],0,'The pumps are off. I found the signed override in the supervisor’s locker. Bring it to my van before we decide what to do with it.']
+  ]}
+];
+const scenes=[
+  [
+    {voice:'Tavi · School shelter', line:'My dad says he’ll be here when the sirens stop. If I cut the cake now, can you save him a piece?', reply:'“Save him the corner with the most icing.”', response:'Mara patches in after the call. “That’s Dev’s kid. I can see his truck on the harbor camera, but I can’t reach him.”', rule:'gentle'},
+    {voice:'Mara · Dispatch', line:'Tavi just called again. The school and gym are both asking for the last clean water. I can send the shelter bus to collect whichever load we miss.', reply:'“Fill the gym tanks first.”', response:'“Good. The gym can refill the bus when it gets there.”', alt:'“Take the first load to Tavi’s shelter.”', alternate:[2,2], altResponse:'“The kids get water first. I’m sending the bus straight to the gym.”', flag:'shelter'},
+    {voice:'Inez · First-aid tent', line:'An aftershock knocked my supply cart into the street. If you see the orange marker, grab the spare cooler before you bring me the packs.', reply:'“Mark the cart. I’ll pick up the cooler.”', response:'“You’ll have to brake at the cart. I taped it to the curb so it wouldn’t wash away.”', rule:'pickup', marker:[2,1]},
+    {voice:'Mara · Dispatch', line:'The city’s emergency map just went dark. It still shows the shelters as empty. I can get a relay online, but only if you seat the battery and wait for my signal.', reply:'“Tell me when the relay lights up.”', response:'“Stay in the zone while it boots. When it comes online I can finally look for Dev.”', rule:'hold'}
+  ],
+  [
+    {voice:'Dev · Harbor radio', line:'Mara? The ferry’s pinned against the pier. There are people on it. My own truck can wait.', reply:'“I’m taking the rope to the ferry.”', response:'Mara cuts in. “The tide is climbing. Floods are coming in faster than my map can update.”', rule:'surge'},
+    {voice:'Dev · Harbor radio', line:'The lab needs a clean sample. The gate camera also saw who opened it. If you want the camera card, the pier office still has power.', reply:'“Straight to the lab. Keep the sample clean.”', response:'“I’ll tell the lab to hold a bay for you.”', alt:'“I want the footage. Send me to the pier office first.”', altResponse:'“I marked the camera card. Don’t swing hard with that tank in the back.”', altRule:'record', marker:[3,1]},
+    {voice:'Tavi · Shelter radio', line:'Dad? I’m giving your corner to the people fixing the pumps. There’s still icing on the plate.', reply:'“I’ve got a freezer load for the crew, too.”', response:'“Take the meals to the dry docks. Water over the road pulls heat out of the cooler’s battery.”', rule:'cold'},
+    {voice:'Dev · Harbor radio', line:'I can close one gate by hand. I need you beside the winch while I match the actuator pins. If you roll away, we have to start the alignment again.', reply:'“I’ll hold position by the winch.”', response:'“Find the green bay, stop, and wait for my all-clear.”', rule:'hold'},
+    {voice:'Mara · Dispatch', line:'The gate log has my employee number on it. I approved an equipment test last month. Someone copied that approval onto tonight’s override.', reply:'“Bring the log into the open. It clears your name.”', response:'“Then get it to the harbor office. I’ll put my own statement on record.”', alt:'“Keep your name off the radio. I’ll copy the original first.”', altResponse:'“There’s a terminal on the west pier. Make a copy there before you hand it over.”', altRule:'record', marker:[1,2]}
+  ],
+  [
+    {voice:'Inez · Hill clinic', line:'A voice claiming to be dispatch told us to evacuate. Two patients can’t be moved safely. Give me power and I can keep them here.', reply:'“I’m bringing the fuse. Keep them inside.”', response:'“Streetlights are out up here. Your headlights will show the next stretch of road.”', rule:'blackout'},
+    {voice:'Inez · Hill clinic', line:'The lights are back. I can meet the van downstairs, but my patient has five minutes before the next dose is due.', reply:'“Meet me at the nurse station.”', response:'“It’s already packed in ice. Just get here before the cooling pack expires.”', rule:'cold'},
+    {voice:'Mara · Dispatch', line:'One of the rescue drivers left a pair of spare gauges at the relay. Yours are already vibrating. We can carry a backup set if you’re willing to stop.', reply:'“I’ll take the spares.”', response:'“Pick them up at the relay, then creep into the garage bay.”', rule:'pickup', marker:[2,1]},
+    {voice:'Inez · Hill clinic', line:'The buses heard the fake order too. A driver is waiting at a stop that was decommissioned years ago. You can bring the families in on your way to the turnaround.', reply:'“I’ll pick them up myself.”', response:'“I sent them to the orange marker. Stop long enough for everyone to get in.”', rule:'pickup', marker:[1,0], alt:'“Send a bus. I’ll get blankets ready at the turnaround.”', altResponse:'“The bus is on its way. Keep the drop-off lane clear for it.”', altRule:'hold', flag:'bus'},
+    {voice:'Mara · Dispatch', line:'It’s the supervisor’s voice on the tape. But I know the wording. He’s reading the evacuation script I wrote.', reply:'“Your voice isn’t on it. Keep talking to me.”', response:'“Okay. I’ll call out the route while you bring the tape up the hill.”', rule:'blackout', alt:'“Give me the relay location. I want the timestamp too.”', altResponse:'“The timestamp is still on the relay. Copy it before you go to the weather station.”', altRule:'record', marker:[3,1]}
+  ],
+  [
+    {voice:'Dev · Foundry gate', line:'The pumps are starting a second cycle. I can hear the pipes rattling from the service road.', reply:'“Get your crew inside. I’m bringing the gloves.”', response:'“Keep moving once the pavement starts flashing. The aftershocks are close together here.”', rule:'surge'},
+    {voice:'Dev · Boiler yard', line:'Open this canister at the wrong angle and the whole standby line seizes. I need it upright.', reply:'“I’ll brake before the yard.”', response:'“Crawl into the green bay. We’ll take it straight off the van.”', rule:'gentle'},
+    {voice:'Inez · Foundry infirmary', line:'The supervisor is here. Burned his hand trying to undo the restart. He says he opened the gates to keep the foundry from flooding and thought the harbor was empty.', reply:'“Treat his hand. I’ll bring the test kit.”', response:'“I will. Then he can tell the people at the harbor himself.”', rule:'cold', alt:'“Ask him where he wrote down the order.”', altResponse:'“He says there’s a duplicate at the security desk. I marked it. The kit still needs to get here cold.”', altRule:'record', marker:[2,1]},
+    {voice:'Mara · Dispatch', line:'We have two diagrams, one from the renovation and one from the original switch house. Dev says the new labels were never installed.', reply:'“I’ll collect the old diagram from security first.”', response:'“Take the stamped copy to the switch house. Then we’ll know which line to cut.”', rule:'pickup', marker:[2,2]},
+    {voice:'Dev · Control room', line:'Once you park by the cutoff, hold there until I give the signal. If the pumps restart while I’m pulling the line, we lose the whole yard.', reply:'“I’ll hold it steady.”', response:'“The yard lights are going out. Find the green bay and stay put while I count it down.”', rule:'final'},
+    {voice:'Mara · Dispatch', line:'The radio went quiet. For a second I thought we’d lost you. Dev got through to Tavi. He’s going to miss the birthday, but he’ll make breakfast.', reply:'“Bring the signed order. Let’s finish this.”', response:'“I’ll meet you at my van. The roads are quiet for the first time tonight.”', rule:'quiet'}
+  ]
+];
+const taskText={
+  gentle:'Brake to a crawl before entering the drop-off bay.',
+  pickup:'Stop on the orange marker to load up, then reach the drop-off.',
+  hold:'Stop in the drop-off bay and hold position until loading finishes.',
+  surge:'Closures form faster here. Keep a detour in mind.',
+  record:'Stop on the orange marker to retrieve the record, then finish the delivery.',
+  cold:'The cooler is draining fast. Floodwater makes it worse.',
+  blackout:'The streetlights are out. Follow your headlights to the drop-off.',
+  final:'Find the green bay in the blackout, then hold still for the cutoff.',
+  quiet:'Bring the signed order to Mara’s van.'
+};
+const saveKey='disaster-delivery-campaign-v2';
+const deliveryCount=chapters.reduce((count,chapter)=>count+chapter.orders.length,0);
+let campaign=null, missionRule, waypoint, collected=false, serviceTime=0, goalTime=0, secretHold=0, secretTriggered=false, scareTimer;
+let effectsEnabled=true, effectGain, scareBuffer, loadingScare;
+const scareAudio=new Audio('ennard.mp3');
+scareAudio.preload='auto';
+scareAudio.volume=.48;
+const keys = new Set();
+let routeStart, skidMarks=[];
+let job, van, hazards, condition, remaining, elapsed, nextEvent, alertUntil, mode, last = 0, cooldown, lastHazard, score;
+let audio, musicGain, musicTimer, nextBar, barIndex=0, musicEnabled=true, introTimer;
+const melody=[
+  [76,76,79,81,79,76,74,72], [74,74,77,79,77,74,72,71],
+  [72,76,79,84,81,79,76,74], [71,74,77,83,79,77,74,71]
+];
+function note(midi,at,length,volume,type){
+  const voice=audio.createOscillator(), envelope=audio.createGain();
+  voice.type=type; voice.frequency.value=440*Math.pow(2,(midi-69)/12);
+  envelope.gain.setValueAtTime(.0001,at);
+  envelope.gain.exponentialRampToValueAtTime(volume,at+.02);
+  envelope.gain.exponentialRampToValueAtTime(.0001,at+length);
+  voice.connect(envelope);envelope.connect(musicGain);
+  voice.start(at);voice.stop(at+length+.01);
+}
+function scheduleMusic(){
+  if(audio.state!=='running')return;
+  const beat=.25;
+  if(nextBar<audio.currentTime)nextBar=audio.currentTime+.04;
+  while(nextBar<audio.currentTime+.35){
+    const chord=barIndex++%melody.length;
+    const root=[45,43,41,47][chord];
+    melody[chord].forEach((pitch,i)=>note(pitch,nextBar+i*beat,.20,i%2===0?.13:.075,'triangle'));
+    [0,2,4,6].forEach(i=>{
+      note(root+(i===4?7:0),nextBar+i*beat,.35,.13,'triangle');
+      note(i%4===0?32:47,nextBar+i*beat,.09,.055,'sine');
+    });
+    nextBar+=beat*8;
+  }
+}
+function enableAudio(){
+  const AudioEngine=window.AudioContext||window.webkitAudioContext;
+  if(!AudioEngine)return Promise.resolve(false);
+  if(!audio){
+    audio=new AudioEngine();musicGain=audio.createGain();musicGain.gain.value=musicEnabled?.32:0;
+    musicGain.connect(audio.destination);prepareEffects();nextBar=audio.currentTime+.04;
+  }
+  return audio.resume().then(()=>true,()=>false);
+}
+function enableMusic(){
+  return enableAudio().then(ready=>{
+    if(!ready||!musicEnabled)return;
+    musicGain.gain.setTargetAtTime(.32,audio.currentTime,.04);
+    if(!musicTimer){scheduleMusic();musicTimer=setInterval(scheduleMusic,120);}
+  });
+}
+function prepareEffects(){
+  effectGain=audio.createGain();
+  effectGain.gain.value=effectsEnabled?.48:0;
+  effectGain.connect(audio.destination);
+  if(!loadingScare)loadingScare=fetch('ennard.mp3').then(response=>{
+    if(!response.ok)throw new Error('Audio unavailable');
+    return response.arrayBuffer();
+  }).then(bytes=>audio.decodeAudioData(bytes)).then(buffer=>{scareBuffer=buffer;}).catch(()=>{});
+}
+function impact(strength){
+  if(!effectsEnabled||!audio||audio.state!=='running')return;
+  const length=.30, size=Math.ceil(audio.sampleRate*length), when=audio.currentTime;
+  const buffer=audio.createBuffer(1,size,audio.sampleRate);
+  const samples=buffer.getChannelData(0);
+  let previous=0;
+  for(let i=0;i<size;i++){
+    const noise=Math.random()*2-1;
+    previous=.80*previous+.20*noise;
+    samples[i]=(previous+.16*noise)*Math.pow(1-i/size,2);
+  }
+  const source=audio.createBufferSource(), gain=audio.createGain(), thud=audio.createOscillator(), low=audio.createGain();
+  source.buffer=buffer;gain.gain.value=clamp(strength/125,.25,1);
+  source.connect(gain);gain.connect(effectGain);
+  thud.type='triangle';thud.frequency.setValueAtTime(122,when);
+  thud.frequency.exponentialRampToValueAtTime(37,when+.16);
+  low.gain.setValueAtTime(.28,when);low.gain.exponentialRampToValueAtTime(.001,when+.19);
+  thud.connect(low);low.connect(effectGain);source.start();thud.start();thud.stop(when+.20);
+}
+function playScare(){
+  if(!effectsEnabled)return;
+  if(scareBuffer&&audio?.state==='running'){
+    const source=audio.createBufferSource();source.buffer=scareBuffer;
+    source.connect(effectGain);source.start();return;
+  }
+  scareAudio.currentTime=0;scareAudio.play().catch(()=>{});
+}
+function toggleEffects(){
+  effectsEnabled=!effectsEnabled;
+  byId('sfx').textContent=effectsEnabled?'SFX on':'SFX off';
+  byId('sfx').setAttribute('aria-pressed',String(effectsEnabled));
+  if(effectsEnabled)enableAudio();
+  if(effectGain)effectGain.gain.setTargetAtTime(effectsEnabled?.48:0,audio.currentTime,.025);
+  if(!effectsEnabled)scareAudio.pause();
+}
+function toggleMusic(){
+  musicEnabled=!musicEnabled;
+  byId('music').textContent=musicEnabled?'Music on':'Music off';
+  byId('music').setAttribute('aria-pressed',String(musicEnabled));
+  if(musicEnabled)enableMusic();
+  else if(audio){musicGain.gain.setTargetAtTime(0,audio.currentTime,.025);clearInterval(musicTimer);musicTimer=null;}
+}
+const pick = list => list[Math.floor(Math.random()*list.length)];
+const clamp = (n,lo,hi) => Math.max(lo,Math.min(n,hi));
+function rect(x,y,w,h,color){ctx.fillStyle=color;ctx.fillRect(x,y,w,h)}
+function circle(x,y,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill()}
+function show(title, description, actions, eyebrow='Dispatch'){
+  byId('eyebrow').textContent=eyebrow;
+  byId('title').textContent=title;
+  byId('description').textContent=description;
+  byId('jobs').replaceChildren(...actions.map(([name,hint,run])=>{
+    const button=document.createElement('button');
+    const detail=document.createElement('small');
+    button.append(name);detail.textContent=hint;button.append(detail);
+    button.addEventListener('click',run);return button;
+  }));
+  byId('overlay').hidden=false;
+  byId('overlay').firstElementChild.classList.toggle('intro',mode==='title'||mode==='intro');
+}
+function park(modeName){
+  mode=modeName;byId('storyStatus').hidden=true;job=null;hazards=[];skidMarks=[];van={x:depot[0],y:depot[1],angle:0,vx:0,vy:0};
+  byId('menu').hidden=true;
+  byId('alert').textContent='Waiting for dispatch.';
+  updateHud();
+}
+function titleScreen(){
+  campaign=null;
+  park('title');
+  show('Disaster Delivery','The city’s coming apart. Dispatch still has orders.',[['Start story','Play intro',intro],['Continue story','Resume saved delivery',resumeCampaign],['Free drive','Choose a district',freeDrive]]);
+}
+function intro(){
+  enableMusic();mode='intro';
+  const lines=[
+    ['Dispatch on the radio','Courier, do you copy? The evening rush just turned into an evacuation.'],
+    ['Roads are going down','Watch for flashing pavement. If your route closes, find another street.'],
+    ['Your manager is on the line','Reply to Mara between deliveries. She can call ahead for more time or send you after a lead.']
+  ];
+  let index=0;
+  function advance(){
+    clearTimeout(introTimer);
+    if(index===lines.length){beginCampaign();return;}
+    const [heading,dialogue]=lines[index++];
+    show(heading,dialogue,[[index===lines.length?'Start chapter':'Continue','',advance],['Skip intro','',beginCampaign]],'Dispatch radio');
+    byId('description').classList.remove('intro-line');
+    void byId('description').offsetWidth;
+    byId('description').classList.add('intro-line');
+    introTimer=setTimeout(advance,5000);
+  }
+  advance();
+}
+function saveCampaign(){
+  try{localStorage.setItem(saveKey,JSON.stringify(campaign));}catch{}
+}
+function readCampaign(){
+  try{
+    const saved=JSON.parse(localStorage.getItem(saveKey));
+    if(!Number.isInteger(saved?.index)||saved.index<0||saved.index>chapters.length)return null;
+    const count=chapters[saved.index]?.orders.length??1;
+    if(Number.isInteger(saved.stop)&&saved.stop>=0&&saved.stop<count&&Number.isInteger(saved.evidence)&&saved.evidence>=0&&saved.evidence<=deliveryCount&&
+       [null,'steady','evidence','first','second'].includes(saved.plan)&&[null,'publish','protect'].includes(saved.ending))return {...saved, choices:saved.choices&&typeof saved.choices==='object'?saved.choices:{}};
+  }catch{}
+  return null;
+}
+function beginCampaign(){
+  clearTimeout(introTimer);enableMusic();
+  campaign={index:0,stop:0,evidence:0,plan:null,ending:null,choices:{}};saveCampaign();chapterBrief();
+}
+function resumeCampaign(){
+  enableMusic();campaign=readCampaign();
+  if(campaign?.index===chapters.length){
+    if(campaign.ending)storyEnding();else finalConversation();
+  }else if(campaign)chapterBrief();
+  else intro();
+}
+function freeDrive(){enableMusic();campaign=null;selectDistrict();}
+function storyLabel(){
+  const chapter=chapters[campaign.index];
+  return 'Chapter '+(campaign.index+1)+' · Delivery '+(campaign.stop+1)+' of '+chapter.orders.length+' · '+level.name;
+}
+function chapterBrief(){
+  const scene=scenes[campaign.index][campaign.stop];
+  setLevel(levels[campaign.index]);park('briefing');
+  if(campaign.plan){showManagerReply();return;}
+  const callback=campaign.index===2&&campaign.stop===0
+    ? (campaign.choices.shelter==='second'?' The school bus brought us clean water from Tavi’s shelter.':' The gym bus brought us clean water. Thanks for sending it.')
+    : '';
+  const actions=[[scene.reply,'',()=>pickReply('first')]];
+  if(scene.alt)actions.push([scene.alt,'',()=>pickReply('second')]);
+  actions.push(['Main menu','',titleScreen]);
+  show(scene.voice,scene.line+callback,actions,storyLabel());
+}
+function pickReply(plan){
+  campaign.plan=plan;saveCampaign();showManagerReply();
+}
+function showManagerReply(){
+  const chapter=chapters[campaign.index];
+  const scene=scenes[campaign.index][campaign.stop];
+  const [cargo,location,destination,handling]=chapter.orders[campaign.stop];
+  const second=['second','evidence'].includes(campaign.plan)&&scene.alt;
+  const alternate=second&&scene.alternate;
+  const target=alternate?'School shelter':location;
+  const rule=second?(scene.altRule??scene.rule):scene.rule;
+  show('Dispatch channel',second?scene.altResponse:scene.response,[
+    ['Drive to '+target,taskText[rule]??cargo,()=>start({
+      ...jobs[handling],name:cargo,handling,destination:alternate||destination,rule,marker:scene.marker,target,
+      time:Math.max(33,49-campaign.index*2-campaign.stop)+(rule==='pickup'||rule==='record'?6:0)
+    })],
+    ['Back to conversation','',()=>{campaign.plan=null;saveCampaign();chapterBrief();}],
+    ['Main menu','',titleScreen]
+  ],storyLabel());
+}
+function finalConversation(){
+  park('ending');
+  show('Mara · Manager','The city wants our tapes before sunrise. Do we give the whole file to the morning news, or send it privately to the shelter network? We brought back '+campaign.evidence+' extra records.',[
+    ['“Send it to the news.”','Public report',()=>chooseEnding('publish')],
+    ['“Give it to the shelters first.”','Private handoff',()=>chooseEnding('protect')]
+  ],'Final dispatch');
+}
+function chooseEnding(choice){campaign.ending=choice;saveCampaign();storyEnding();}
+function storyEnding(){
+  park('ending');
+  const enough=campaign.evidence>=2;
+  const publicReport=campaign.ending==='publish';
+  const heading=publicReport?(enough?'The morning headline':'An open investigation'):'The shelter network';
+  const rescue=campaign.choices.bus==='first'?' Inez checks in to say the families you picked up made it to the clinic.':'';
+  const ending=publicReport?(enough
+    ? 'The signed order and matching field records make the front page. The city opens an investigation into the override, and Mara plays your last dispatch call on the air.'
+    : 'The station airs the signed order, but the city disputes the timeline. A reporter keeps the case open and asks drivers who worked that night to come forward.')
+    : 'Mara hands the file to the shelter coordinators. By morning they’ve set up independent radios, supply routes, and a volunteer watch at the gates.';
+  show(heading,ending+rescue,[['Free drive','',freeDrive],['Main menu','',titleScreen]],
+    'Campaign complete · '+deliveryCount+' deliveries · '+campaign.evidence+' records');
+}
+function secretMarker(){return [27,25];}
+function onSecretRoad(x,y){
+  return (Math.abs(x-xs[0])<=11&&y>=20&&y<=ys[0]+5)||
+    (x>=20&&x<=xs[0]+6&&Math.abs(y-25)<=11);
+}
+function closeScare(){
+  if(mode!=='scare')return;
+  clearTimeout(scareTimer);byId('scare').hidden=true;mode='running';keys.clear();
+}
+function checkSecret(dt){
+  if(secretTriggered)return;
+  const [x,y]=secretMarker();
+  if(Math.hypot(van.x-x,van.y-y)>12||Math.hypot(van.vx,van.vy)>4){
+    secretHold=0;return;
+  }
+  secretHold+=dt;
+  if(secretHold<5)return;
+  secretTriggered=true;mode='scare';keys.clear();
+  byId('scare').hidden=false;byId('dismissScare').focus();playScare();
+  scareTimer=setTimeout(closeScare,4100);
+}
+function selectDistrict(){
+  clearTimeout(introTimer);
+  park('district');
+  show('Choose a district','Pick where to take your next delivery.',[
+    ...levels.map(item=>[item.name,item.hint,()=>{setLevel(item);choose();}]),
+    ['Main menu','',titleScreen]
+  ]);
+}
+function choose(){
+  park('select');
+  show('Pick a delivery','Drive into the green drop-off zone. Watch for road warnings and keep your cargo intact.',[...jobs.map(item=>[item.icon+' '+item.name,item.hint,()=>start(item)]),['Change district','',selectDistrict]]);
+}
+function start(item){
+  enableMusic();
+  secretHold=0;secretTriggered=false;collected=false;
+  const chapter=campaign?chapters[campaign.index]:null;
+  const previous=campaign?.stop>0?campaign.stop-1:null;
+  const prior=previous===null?null:((scenes[campaign.index][previous].flag==='shelter'&&campaign.choices.shelter==='second')
+    ?scenes[campaign.index][previous].alternate:chapter.orders[previous][2]);
+  const origin=prior?[xs[prior[0]],ys[prior[1]]]:depot;
+  missionRule=item.rule;
+  const checkpoint=item.marker;
+  waypoint=checkpoint&&['pickup','record'].includes(missionRule)?[xs[checkpoint[0]],ys[checkpoint[1]]]:null;
+  serviceTime=0;goalTime=0;
+  byId('storyStatus').hidden=!campaign;
+  byId('objective').textContent=campaign?'Stop '+(campaign.stop+1)+' of '+chapter.orders.length+' · '+item.target+
+    (taskText[missionRule]?' · '+taskText[missionRule]:''):'';
+  routeStart=origin;
+  skidMarks=[];
+  job=item;mode='running';goal=[xs[job.destination[0]],ys[job.destination[1]]];remaining=job.time+level.time;elapsed=0;nextEvent=1.8;
+  condition=100;cooldown=0;alertUntil=0;lastHazard=null;hazards=[];score=0;
+  van={x:origin[0],y:origin[1],angle:-Math.PI/2,vx:0,vy:0};keys.clear();
+  byId('overlay').hidden=true;byId('menu').hidden=false;
+  byId('alert').textContent='Roads clear. Head to the green marker.';
+  updateHud();
+}
+function updateHud(){
+  byId('cargo').textContent=job ? job.name : '—';
+  byId('clock').textContent=job ? Math.ceil(remaining)+'s' : '—';
+  byId('condition').textContent=job ? Math.ceil(condition)+'%' : '—';
+  byId('meter').style.width=(job?condition:0)+'%';
+}
+function pause(){
+  if(mode==='scare'){closeScare();return;}
+  if(mode==='paused'){mode='running';byId('overlay').hidden=true;return;}
+  if(mode!=='running')return;
+  keys.clear();mode='paused';
+  show('Delivery paused','Your time and cargo condition are on hold.',[['Resume','',pause],['Restart','New road hazards',()=>start(job)],...(campaign?[['Chapter briefing','',chapterBrief],['Main menu','',titleScreen]]:[['Change cargo','',choose],['Change district','',selectDistrict]])]);
+}
+function finish(success,reason){
+  mode='finished';keys.clear();byId('menu').hidden=true;
+  score=success?Math.round(condition*10+remaining*20):0;
+  if(campaign){
+    if(!success){
+      show('Delivery failed',reason,[['Retry delivery','',()=>start(job)],['Chapter briefing','',chapterBrief],['Main menu','',titleScreen]],'Campaign');
+      return;
+    }
+    const chapter=chapters[campaign.index];
+    const delivered=campaign.stop+1;
+    const nextChapter=delivered===chapter.orders.length;
+    const flag=scenes[campaign.index][campaign.stop].flag;
+    const choices={...campaign.choices};
+    if(flag)choices[flag]=['second','evidence'].includes(campaign.plan)?'second':'first';
+    campaign={
+      index:campaign.index+Number(nextChapter),stop:nextChapter?0:delivered,
+      evidence:campaign.evidence+Number(collected&&missionRule==='record'),plan:null,ending:null,choices
+    };
+    saveCampaign();
+    const lastChapter=campaign.index===chapters.length;
+    const reply=lastChapter?'The pumps are staying off. Call me when you’re parked.'
+      :nextChapter?'That’s the last stop in this district. Check in when you’re ready for the next shift.'
+      : 'They’ve signed for the '+job.name.toLowerCase()+'. I’ve got another address for you.';
+    show('Mara · Manager',reply+(collected&&missionRule==='record'?' I’ve copied that record into our file.':''),
+      [[lastChapter?'“I’m parked. Let’s talk.”':'“What’s the next stop?”','',lastChapter?finalConversation:chapterBrief],['Main menu','',titleScreen]],
+      chapter.title+' · '+delivered+' of '+chapter.orders.length+' delivered');
+    job=null;byId('storyStatus').hidden=true;
+    return;
+  }
+  show(success?'Package delivered':'Delivery failed',success?Math.ceil(condition)+'% cargo condition · '+Math.ceil(remaining)+'s left · '+score+' points':reason,[['Retry delivery','New road hazards',()=>start(job)],['Change cargo','',choose],['Change district','',selectDistrict]],'Delivery report');
+}
+function hazardBox(h){
+  const length=68, width=54;
+  return h.w?[h.x+h.w/2-length/2,h.y-width/2,length,width]:[h.x-width/2,h.y+h.h/2-length/2,width,length];
+}
+function inside(x,y,[a,b,w,h],pad=0){return x>=a-pad&&x<=a+w+pad&&y>=b-pad&&y<=b+h+pad;}
+function connected(blocked){
+  const seen=new Set([routeStart.join(',')]);const queue=[routeStart];
+  for(const [x,y] of queue){
+    if(x===goal[0]&&y===goal[1])return true;
+    for(const s of streets){
+      if(blocked.some(h=>h.x===s.x&&h.y===s.y&&h.w===s.w))continue;
+      const end=[s.x+s.w,s.y+s.h];
+      const next=x===s.x&&y===s.y?end:x===end[0]&&y===end[1]?[s.x,s.y]:null;
+      if(next&&!seen.has(next.join(','))){seen.add(next.join(','));queue.push(next);}
+    }
+  }
+  return false;
+}
+function newHazard(){
+  const type=elapsed<3?level.hazards[0]:pick(level.hazards);
+  const candidates=streets.filter(s=>!hazards.some(h=>h.x===s.x&&h.y===s.y&&h.w===s.w)&&Math.hypot(van.x-s.x-s.w/2,van.y-s.y-s.h/2)>72);
+  const safe=type==='quake'?candidates.filter(s=>connected([...hazards.filter(h=>h.type==='quake'),s])):candidates;
+  if(!safe.length)return;
+  const hazard={...pick(safe),type,active:elapsed+1.8,expires:elapsed+17};
+  hazards.push(hazard);alertUntil=elapsed+6;
+  byId('alert').textContent=type==='quake'?'Earthquake warning. Reroute around flashing pavement.':type==='ice'?'Ice warning. Brake early on frozen streets.':'Flash flood warning. Blue water slows the van.';
+}
+function onRoad(x,y){const width=level===levels[1]?17:22;return onSecretRoad(x,y)||xs.some(v=>Math.abs(v-x)<=width)||ys.some(v=>Math.abs(v-y)<=width);}
+function damage(amount){condition=Math.max(0,condition-amount);}
+function drive(dt){
+  elapsed+=dt;remaining=Math.max(0,remaining-dt);cooldown=Math.max(0,cooldown-dt);
+  if(missionRule!=='quiet'&&elapsed>=nextEvent){
+    newHazard();nextEvent+=(missionRule==='surge'?level.delay*.57:level.delay)+Math.random()*1.8;
+  }
+  if(elapsed>alertUntil&&alertUntil){alertUntil=0;byId('alert').textContent='Watch for flashing pavement.';}
+  hazards=hazards.filter(h=>h.expires>elapsed);
+  const held=(a,b)=>Number(keys.has(a)||keys.has(b));
+  const x=held('d','arrowright')-held('a','arrowleft');
+  const y=held('s','arrowdown')-held('w','arrowup');
+  const brake=keys.has(' ');
+  const speed=Math.hypot(van.vx,van.vy);
+  const active=hazards.filter(h=>h.active<=elapsed);
+  const flood=active.find(h=>h.type==='flood'&&inside(van.x,van.y,hazardBox(h)));
+  const ice=active.some(h=>h.type==='ice'&&inside(van.x,van.y,hazardBox(h)));
+  const handling=job.handling??jobs.indexOf(job);
+  const maxSpeed=flood?76:205;
+  if(flood&&lastHazard!==flood)damage(handling===0?11:5);
+  lastHazard=flood;
+  if(handling===2)damage(dt*(flood?2.25:1.15)*(missionRule==='cold'?1.5:1));
+  const grip=ice?.34:level===levels[2]?.68:flood?.73:1;
+  const input=Math.hypot(x,y);
+  const direction=input?Math.atan2(y,x):van.angle;
+  const forwardX=Math.cos(direction),forwardY=Math.sin(direction);
+  const ahead=van.vx*forwardX+van.vy*forwardY;
+  const sideways=-van.vx*forwardY+van.vy*forwardX;
+  const sliding=input&&!brake&&Math.abs(sideways)>62&&speed>92;
+  if(sliding&&handling===1&&Math.abs(sideways)>136&&cooldown===0){
+    damage(10);cooldown=.65;
+    byId('alert').textContent='Cargo sloshed. Brake before tight turns.';
+    alertUntil=elapsed+2;
+  }
+  if(input&&!brake){
+    const thrust=ahead+(maxSpeed-ahead)*(1-Math.exp(-4.4*dt));
+    const lateral=sideways*Math.exp(-(sliding?2.5:7)*grip*dt);
+    van.vx=thrust*forwardX-lateral*forwardY;
+    van.vy=thrust*forwardY+lateral*forwardX;
+    const turn=Math.atan2(Math.sin(direction-van.angle),Math.cos(direction-van.angle));
+    van.angle+=turn*(1-Math.exp(-9*dt));
+  }else{
+    const drag=Math.exp(-(brake?12*grip:2.7)*dt);
+    van.vx*=drag;van.vy*=drag;
+  }
+  if(sliding&&(!skidMarks.length||Math.hypot(van.x-skidMarks.at(-1).x,van.y-skidMarks.at(-1).y)>6)){
+    skidMarks.push({x:van.x,y:van.y,angle:van.angle});
+    if(skidMarks.length>55)skidMarks.shift();
+  }
+  function move(axis,velocity){
+    const nx=axis==='x'?van.x+van[velocity]*dt:van.x;
+    const ny=axis==='y'?van.y+van[velocity]*dt:van.y;
+    const crack=active.some(h=>h.type==='quake'&&inside(nx,ny,hazardBox(h),2));
+    if(nx>=20&&nx<=780&&ny>=20&&ny<=540&&onRoad(nx,ny)&&!crack){van[axis]=axis==='x'?nx:ny;return;}
+    if(cooldown===0&&Math.abs(van[velocity])>87){
+      impact(Math.abs(van[velocity]));damage(handling===0?15:7);cooldown=.45;
+    }
+    van[velocity]=0;
+  }
+  move('x','vx');move('y','vy');updateHud();
+  const movingSpeed=Math.hypot(van.vx,van.vy);
+  if(waypoint&&!collected){
+    const stopped=Math.hypot(van.x-waypoint[0],van.y-waypoint[1])<23&&movingSpeed<16;
+    serviceTime=stopped?serviceTime+dt:0;
+    if(stopped)byId('objective').textContent='Loading · '+Math.max(0,Math.ceil(1.5-serviceTime))+'s';
+    if(serviceTime>=1.5){
+      collected=true;byId('objective').textContent='Loaded. Head to the green drop-off.';
+    }
+  }
+  if(condition<=0){finish(false,'Your cargo was ruined.');return;}
+  if(remaining<=0){finish(false,'The customer stopped waiting.');return;}
+  const atGoal=Math.hypot(van.x-goal[0],van.y-goal[1])<23;
+  const hold=missionRule==='hold'?2.5:missionRule==='final'?4:0;
+  if(atGoal&&(!waypoint||collected)){
+    if(hold){
+      goalTime=movingSpeed<16?goalTime+dt:0;
+      byId('objective').textContent=movingSpeed<16?'Hold position · '+Math.max(0,Math.ceil(hold-goalTime))+'s':'Brake to hold position.';
+      if(goalTime>=hold){finish(true);return;}
+    }else if(missionRule!=='gentle'||movingSpeed<42){finish(true);return;}
+    else byId('objective').textContent='Ease into the bay at walking speed.';
+  }else goalTime=0;
+  checkSecret(dt);
+}
+function draw(now){
+  rect(0,0,800,560,level.terrain);
+  const roadHalf=level===levels[1]?20:25;
+  xs.forEach(x=>rect(x-29,12,58,536,'#84887b'));
+  ys.forEach(y=>rect(12,y-29,776,58,'#84887b'));
+  xs.forEach(x=>rect(x-roadHalf,14,roadHalf*2,532,level.road));
+  ys.forEach(y=>rect(14,y-roadHalf,772,roadHalf*2,level.road));
+  streets.forEach(s=>{
+    for(let d=35;d<(s.w||s.h)-27;d+=18)
+      rect(s.x+(s.w?d:0),s.y+(s.h?d:0),s.w?9:2,s.h?9:2,'#858467');
+  });
+  const roofs=['#8b6452','#726d79','#647a76','#a1825c','#6b7362'];
+  for(let i=0;i<4;i++)for(let j=0;j<3;j++){
+    const spanX=xs[i+1]-xs[i], spanY=ys[j+1]-ys[j];
+    const w=spanX-76,h=spanY-76,x=xs[i]+38,y=ys[j]+38;
+    if(level===levels[1]&&(i+j)%2===0){
+      rect(x,y,w,h,'#235867');
+      for(let k=6;k<h;k+=14)rect(x+4,y+k,w-8,2,'#6196a1');
+      rect(x,y,Math.min(w,33),h,'#867451');
+      continue;
+    }
+    rect(x+5,y+6,w,h,'#202e26');
+    rect(x,y,w,h,level===levels[2]?'#c3d8db':roofs[(i*3+j)%roofs.length]);
+    rect(x+5,y+5,w-10,h-10,'#ffffff24');
+    rect(x+w*.55,y+8,Math.min(w*.3,25),Math.min(h*.4,17),'#303835');
+    if(level===levels[3]){
+      circle(x+w*.23,y+h*.48,Math.min(h*.32,w*.18),'#282522');
+      circle(x+w*.23,y+h*.48,Math.min(h*.22,w*.13),'#d18152');
+    }else{
+      circle(x+w*.22,y+h*.67,Math.min(h*.16,8),level===levels[2]?'#658a8b':'#59754a');
+    }
+  }
+  for(const h of hazards){
+    const [x,y,w,b]=hazardBox(h);
+    if(elapsed<h.active){
+      rect(x,y,w,b,Math.sin(now*13)>0?'#f9ce5299':'#f9ce5236');
+      ctx.fillStyle='#222';ctx.font='bold 25px monospace';ctx.textAlign='center';ctx.fillText('!',x+w/2,y+b/2+9);continue;
+    }
+    rect(x,y,w,b,h.type==='quake'?'#632e28':h.type==='ice'?'#80c3dd':'#226b81');
+    ctx.strokeStyle=h.type==='quake'?'#f58968':h.type==='ice'?'#e9ffff':'#87e3ef';ctx.lineWidth=3;
+    for(let i=0;i<3;i++){
+      ctx.beginPath();ctx.moveTo(x+5,y+12+i*12);ctx.lineTo(x+w*.36,y+8+i*12);ctx.lineTo(x+w*.54,y+16+i*12);ctx.lineTo(x+w-6,y+10+i*12);ctx.stroke();
+    }
+  }
+  const [secretX,secretY]=secretMarker();
+  rect(xs[0]-10,secretY,20,ys[0]-secretY,level.road);
+  rect(secretX-10,secretY-10,xs[0]-secretX+20,20,level.road);
+  ctx.strokeStyle='#9c86bd';ctx.lineWidth=2;ctx.beginPath();
+  ctx.moveTo(secretX,secretY-7);ctx.lineTo(secretX+7,secretY);
+  ctx.lineTo(secretX,secretY+7);ctx.lineTo(secretX-7,secretY);ctx.closePath();ctx.stroke();
+  if(job&&waypoint&&!collected){
+    const [x,y]=waypoint;
+    circle(x,y,14,'#f6ad4666');rect(x-5,y-7,10,14,'#ffcd71');
+    rect(x-3,y-3,6,1,'#755428');rect(x-3,y,6,1,'#755428');
+  }
+  if(job){
+    const [x,y]=goal;
+    circle(x,y,23,'#b7f46c44');ctx.strokeStyle='#b7f46c';ctx.lineWidth=3;ctx.beginPath();ctx.arc(x,y,20+2*Math.sin(now*5),0,Math.PI*2);ctx.stroke();
+    ctx.fillStyle='#e8ffd4';ctx.textAlign='center';ctx.font='bold 12px monospace';ctx.fillText('DROP',x,y+4);
+  }
+  if(job&&(missionRule==='blackout'||missionRule==='final')){
+    const glow=ctx.createRadialGradient(van.x,van.y,36,van.x,van.y,190);
+    glow.addColorStop(0,'#05101700');glow.addColorStop(1,'#051017df');
+    rect(0,0,800,560,glow);
+    if(goal)circle(goal[0],goal[1],5,'#c8ff82');
+    if(waypoint&&!collected)circle(waypoint[0],waypoint[1],5,'#ffcd71');
+  }
+  skidMarks.forEach((mark,i)=>{
+    ctx.save();ctx.translate(mark.x,mark.y);ctx.rotate(mark.angle);
+    ctx.globalAlpha=.12+.48*i/skidMarks.length;
+    rect(-9,-8,8,2,'#171b18');rect(-9,7,8,2,'#171b18');ctx.restore();
+  });
+  ctx.save();ctx.translate(van.x,van.y);ctx.rotate(van.angle);
+  rect(-15,-8,30,18,'#21241e');rect(-14,-8,27,15,'#ffcf50');
+  rect(-10,-6,12,11,'#fff0ad');rect(4,-6,5,11,'#34464c');
+  rect(11,-6,3,3,'#fff8d2');rect(11,3,3,3,'#fff8d2');ctx.restore();
+}
+function frame(ms){
+  const now=ms/1000;
+  if(mode==='running'&&last)drive(Math.min(.05,now-last));
+  last=now;draw(now);requestAnimationFrame(frame);
+}
+const drivingKeys=['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright',' '];
+window.addEventListener('keydown',event=>{
+  const key=event.key.toLowerCase();
+  if(key==='escape'&&!event.repeat){pause();return;}
+  if(mode==='running'&&drivingKeys.includes(key)){event.preventDefault();keys.add(key);}
+});
+window.addEventListener('keyup',event=>keys.delete(event.key.toLowerCase()));
+window.addEventListener('blur',()=>{keys.clear();if(mode==='running')pause();});
+document.querySelectorAll('[data-key]').forEach(button=>{
+  button.addEventListener('pointerdown',event=>{event.preventDefault();button.setPointerCapture(event.pointerId);keys.add(button.dataset.key);});
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])
+    button.addEventListener(type,()=>keys.delete(button.dataset.key));
+});
+byId('menu').addEventListener('click',pause);
+byId('music').addEventListener('click',toggleMusic);
+byId('sfx').addEventListener('click',toggleEffects);
+byId('dismissScare').addEventListener('click',closeScare);
+setLevel(level);titleScreen();requestAnimationFrame(frame);
+</script></body></html>
